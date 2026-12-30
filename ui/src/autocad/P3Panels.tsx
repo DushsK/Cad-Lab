@@ -190,35 +190,133 @@ export function ConstraintsDrawer({
   )
 }
 
+interface MacroConsoleRunOutput {
+  ok: boolean
+  logs: string[]
+  error?: string
+  errorLine?: number
+  addedCount?: number
+  modifiedCount?: number
+  deletedCount?: number
+  durationMs?: number
+  steps?: number
+  dryRun?: boolean
+}
+
 interface MacroConsoleDialogProps {
-  onRun: (mode: 'js' | 'lisp', code: string) => { ok: boolean; logs: string[]; error?: string }
+  onRun: (mode: 'js' | 'lisp', code: string, dryRun?: boolean) => MacroConsoleRunOutput
   onClose: () => void
+}
+
+interface SavedMacro {
+  id: string
+  name: string
+  mode: 'js' | 'lisp'
+  code: string
+}
+
+const SAVED_MACROS_KEY = 'cadlab_saved_macros_v1'
+
+function loadSavedMacros(): SavedMacro[] {
+  try {
+    const raw = window.localStorage.getItem(SAVED_MACROS_KEY)
+    const parsed = raw ? (JSON.parse(raw) as SavedMacro[]) : []
+    return Array.isArray(parsed) ? parsed.filter((m) => m && typeof m.code === 'string' && (m.mode === 'js' || m.mode === 'lisp')) : []
+  } catch {
+    return []
+  }
 }
 
 export function MacroConsoleDialog({ onRun, onClose }: MacroConsoleDialogProps) {
   const [mode, setMode] = useState<'js' | 'lisp'>('js')
   const [selectedSample, setSelectedSample] = useState(SAMPLE_MACROS[0].id)
   const [code, setCode] = useState(SAMPLE_MACROS[0].code)
-  const [output, setOutput] = useState<string[]>(['Sandbox ready · No DOM/network/storage access · MAX 500 entities.'])
+  const [output, setOutput] = useState<string[]>(['Sandbox v2 ready · Static escape guard + shadowed globals · MAX 500 ops / 5000 LISP steps.'])
   const [lastErr, setLastErr] = useState<string | null>(null)
+  const [lastStats, setLastStats] = useState<string | null>(null)
+  const [showRef, setShowRef] = useState(false)
+  const [savedMacros, setSavedMacros] = useState<SavedMacro[]>(loadSavedMacros)
+  const [saveName, setSaveName] = useState('')
+
+  const persistSaved = (next: SavedMacro[]) => {
+    setSavedMacros(next)
+    try { window.localStorage.setItem(SAVED_MACROS_KEY, JSON.stringify(next.slice(0, 30))) } catch {}
+  }
 
   const loadSample = (id: string) => {
     const s = SAMPLE_MACROS.find((x) => x.id === id)
-    if (!s) return
-    setSelectedSample(s.id)
-    setMode(s.mode)
-    setCode(s.code)
-    setLastErr(null)
+    if (s) {
+      setSelectedSample(s.id)
+      setMode(s.mode)
+      setCode(s.code)
+      setLastErr(null)
+      return
+    }
+    const u = savedMacros.find((x) => x.id === id)
+    if (u) {
+      setSelectedSample(u.id)
+      setMode(u.mode)
+      setCode(u.code)
+      setLastErr(null)
+    }
   }
 
-  const runCurrent = () => {
-    const res = onRun(mode, code)
+  const handleSaveMacro = () => {
+    const name = saveName.trim() || `Macro ${savedMacros.length + 1}`
+    const entry: SavedMacro = { id: `user_${Date.now().toString(36)}`, name: name.slice(0, 48), mode, code }
+    persistSaved([entry, ...savedMacros.filter((m) => m.name !== entry.name)])
+    setSelectedSample(entry.id)
+    setSaveName('')
+    setOutput((prev) => [...prev.slice(-14), `Saved "${entry.name}" locally (${mode.toUpperCase()}).`])
+  }
+
+  const handleDeleteSaved = () => {
+    if (!selectedSample.startsWith('user_')) return
+    const next = savedMacros.filter((m) => m.id !== selectedSample)
+    persistSaved(next)
+    setSelectedSample(SAMPLE_MACROS[0].id)
+    setMode(SAMPLE_MACROS[0].mode)
+    setCode(SAMPLE_MACROS[0].code)
+  }
+
+  const handleExport = () => {
+    const ext = mode === 'js' ? 'js' : 'lsp'
+    const blob = new Blob([code], { type: 'text/plain;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `cadlab-macro.${ext}`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const handleImportFile = (file: File | undefined) => {
+    if (!file) return
+    const reader = new FileReader()
+    reader.onload = () => {
+      const text = typeof reader.result === 'string' ? reader.result : ''
+      if (text) {
+        setCode(text.slice(0, 40000))
+        if (/\.(lsp|lisp)$/i.test(file.name)) setMode('lisp')
+        else if (/\.js$/i.test(file.name)) setMode('js')
+        setLastErr(null)
+        setOutput((prev) => [...prev.slice(-14), `Loaded "${file.name}" (${text.length} chars).`])
+      }
+    }
+    reader.readAsText(file)
+  }
+
+  const runCurrent = (dryRun = false) => {
+    const res = onRun(mode, code, dryRun)
+    const stats = `${res.durationMs ?? 0}ms · +${res.addedCount ?? 0} / ~${res.modifiedCount ?? 0} / -${res.deletedCount ?? 0}${res.steps !== undefined ? ` · ${res.steps} ops` : ''}${dryRun ? ' · DRY RUN' : ''}`
+    setLastStats(stats)
     if (res.ok) {
       setLastErr(null)
-      setOutput((prev) => [...prev.slice(-12), ...res.logs])
+      setOutput((prev) => [...prev.slice(-14), ...res.logs])
     } else {
-      setLastErr(res.error ?? 'Script error')
-      setOutput((prev) => [...prev.slice(-12), ...res.logs, `ERROR: ${res.error ?? 'Script error'}`])
+      const errLabel = res.errorLine ? `Line ${res.errorLine}: ${res.error ?? 'Script error'}` : (res.error ?? 'Script error')
+      setLastErr(errLabel)
+      setOutput((prev) => [...prev.slice(-14), ...res.logs, `ERROR: ${errLabel}`])
     }
   }
 
@@ -228,15 +326,20 @@ export function MacroConsoleDialog({ onRun, onClose }: MacroConsoleDialogProps) 
         role="dialog"
         aria-modal="true"
         aria-label="Macro & AutoLISP-lite Console"
-        className="flex h-[min(84vh,580px)] w-[min(94vw,680px)] flex-col rounded-xl border border-[#3b475f] bg-[#141923] p-4 text-xs text-[#e2e8f0] shadow-2xl"
+        className="flex h-[min(88vh,650px)] w-[min(95vw,760px)] flex-col rounded-xl border border-[#3b475f] bg-[#141923] p-4 text-xs text-[#e2e8f0] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mb-3 flex items-center justify-between">
+        <div className="mb-2.5 flex items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm font-semibold text-white">Macro &amp; AutoLISP-lite Console</h2>
-            <p className="text-[10px] text-[#94a3b8]">Sandboxed CAD automation · commits as 1 atomic Undo transaction</p>
+            <h2 className="text-sm font-semibold text-white">Macro &amp; AutoLISP-lite Console v2</h2>
+            <p className="text-[10px] text-[#94a3b8]">Sandboxed automation · Dry Run preview · 1 atomic Undo transaction · Plugin/Agent ready</p>
           </div>
-          <button type="button" onClick={onClose} className="rounded px-2 py-0.5 text-[#94a3b8] hover:bg-[#1f293d] hover:text-white">×</button>
+          <div className="flex items-center gap-2">
+            {lastStats && (
+              <span className="rounded border border-[#2d374c] bg-[#0b0f17] px-2 py-0.5 font-mono text-[9.5px] text-[#93c5fd]">{lastStats}</span>
+            )}
+            <button type="button" onClick={onClose} aria-label="Close Macro Console" className="rounded px-2 py-0.5 text-[#94a3b8] hover:bg-[#1f293d] hover:text-white">×</button>
+          </div>
         </div>
 
         <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -258,18 +361,80 @@ export function MacroConsoleDialog({ onRun, onClose }: MacroConsoleDialogProps) 
             aria-label="Sample macros"
             className="rounded border border-[#2d374c] bg-[#0b0f17] px-2 py-1 text-[10.5px] text-white"
           >
-            {SAMPLE_MACROS.map((s) => (
-              <option key={s.id} value={s.id}>{s.label}</option>
-            ))}
+            <optgroup label="Built-in Samples">
+              {SAMPLE_MACROS.map((s) => (
+                <option key={s.id} value={s.id}>{s.label}</option>
+              ))}
+            </optgroup>
+            {savedMacros.length > 0 && (
+              <optgroup label="Saved Locally">
+                {savedMacros.map((s) => (
+                  <option key={s.id} value={s.id}>{s.name} ({s.mode.toUpperCase()})</option>
+                ))}
+              </optgroup>
+            )}
           </select>
           <button
             type="button"
-            onClick={runCurrent}
-            className="ml-auto rounded-lg bg-[#16a34a] px-4 py-1 text-[11px] font-semibold text-white hover:bg-[#15803d]"
+            onClick={() => setShowRef((v) => !v)}
+            className={`rounded border px-2 py-1 text-[10px] ${showRef ? 'border-[#3b82f6] bg-[#1e3a5f] text-white' : 'border-[#2d374c] bg-[#0b0f17] text-[#cbd5e1] hover:text-white'}`}
           >
-            Run Macro
+            API Ref
           </button>
+          <div className="ml-auto flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => runCurrent(true)}
+              className="rounded-lg border border-[#3b82f6]/60 bg-[#1e3a5f]/50 px-3 py-1 text-[11px] font-medium text-[#bfdbfe] hover:bg-[#1e3a5f]"
+            >
+              Dry Run
+            </button>
+            <button
+              type="button"
+              onClick={() => runCurrent(false)}
+              className="rounded-lg bg-[#16a34a] px-3.5 py-1 text-[11px] font-semibold text-white hover:bg-[#15803d]"
+            >
+              Run Macro
+            </button>
+          </div>
         </div>
+
+        <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[10px]">
+          <input
+            type="text"
+            value={saveName}
+            onChange={(e) => setSaveName(e.target.value)}
+            placeholder="Save macro name..."
+            aria-label="Macro save name"
+            className="w-40 rounded border border-[#2d374c] bg-[#0b0f17] px-2 py-1 text-[10px] text-white outline-none focus:border-[#3b82f6]"
+          />
+          <button type="button" onClick={handleSaveMacro} className="rounded border border-[#2d374c] bg-[#1a2232] px-2 py-1 text-[#cbd5e1] hover:text-white">Save</button>
+          {selectedSample.startsWith('user_') && (
+            <button type="button" onClick={handleDeleteSaved} className="rounded border border-[#7f1d1d] bg-[#2a1215] px-2 py-1 text-[#fca5a5] hover:text-white">Delete</button>
+          )}
+          <button type="button" onClick={handleExport} className="rounded border border-[#2d374c] bg-[#1a2232] px-2 py-1 text-[#cbd5e1] hover:text-white">Export .{mode === 'js' ? 'js' : 'lsp'}</button>
+          <label className="cursor-pointer rounded border border-[#2d374c] bg-[#1a2232] px-2 py-1 text-[#cbd5e1] hover:text-white">
+            Import
+            <input type="file" accept=".js,.lsp,.lisp,.txt" className="hidden" onChange={(e) => { handleImportFile(e.target.files?.[0]); e.target.value = '' }} />
+          </label>
+        </div>
+
+        {showRef && (
+          <div className="mb-2 grid grid-cols-1 gap-2 rounded-lg border border-[#2d374c] bg-[#0b0f17] p-2.5 font-mono text-[9.5px] text-[#cbd5e1] sm:grid-cols-2">
+            <div>
+              <div className="mb-1 font-sans text-[10px] font-semibold text-[#93c5fd]">JS Macro (`cad.*`)</div>
+              <div>Draw: line, rect, circle, arc, polyline, polygon, text, dim, block, solid3d, promptIR</div>
+              <div>Query: layerList(), query(filter), bounds(filter), count(filter), units(), print(...)</div>
+              <div>Edit: transform(ids, fn), translate(ids, dx, dy), rotate(ids, cx, cy, deg), remove(ids)</div>
+            </div>
+            <div>
+              <div className="mb-1 font-sans text-[10px] font-semibold text-[#93c5fd]">AutoLISP-lite v2 (zero-eval)</div>
+              <div>Forms: setq, defun, if, cond, when, progn, repeat, while, foreach, and, or, not</div>
+              <div>Math/List: + - * / mod abs sqrt pow sin cos atan2 pi list car cdr nth length strcat rtos</div>
+              <div>(command ...): LINE, RECT, CIRCLE, ARC, POLYGON, DIM, TEXT, BLOCK, SOLID3D, LAYER, TRANSLATE, ROTATE, ERASE</div>
+            </div>
+          </div>
+        )}
 
         <textarea
           value={code}

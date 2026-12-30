@@ -2,6 +2,23 @@
 
 All notable changes to **Cad-Lab 2026** are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [7.4.0] — 2026-12-30
+Scripting, Plugin & AI-Agent Automation Foundation release (**`cad-lab-core`** expanded from `25 → 26` pure modules), plus **4 community bugfix/test PRs** (`#99`, `#100`, `#101`, `#102`) from `@DushsK`, `@DaiRozan`, and `@Phoenix0531-sudo`.
+
+### Added
+- **Sandboxed JS Macro v2 (`ui/src/autocad/cadScript.ts`, closes `#90`):** Static escape guard (blocks `constructor`, `__proto__`, `prototype`, `eval`, `Function`, `import()`, `Reflect`, `Proxy` outside comments/strings, including nested template expressions), 26 shadowed globals, `deepFreeze()` snapshots, `cad.query()` / `cad.layerList()` / `cad.bounds()` / `cad.transform()` / `cad.translate()` / `cad.rotate()` / `cad.remove()` with locked-layer guards, creation helpers (`polyline`, `polygon`, `dim`, `block`, `solid3d`, `promptIR`), `dryRun` preview, and op/time telemetry.
+- **Zero-`eval` AutoLISP-lite v2 (`ui/src/autocad/cadScript.ts`):** Line-tracked balanced-paren tokenizer/parser, `defun`, `if`/`cond`/`when`/`progn`, `while`/`repeat`/`foreach`, `and`/`or`/`not`, comparisons, `mod`/`abs`/`sqrt`/`pow`/`sin`/`cos`/`atan2`/`pi`, `list`/`car`/`cdr`/`cadr`/`nth`/`length`/`cons`/`append`/`strcat`/`rtos`/`strcase`/`princ`, `getvar`/`setvar`, recursion-depth & wall-clock limits, and `LINE`/`RECT`/`CIRCLE`/`ARC`/`POLYGON`/`DIM`/`TEXT`/`BLOCK`/`SOLID3D`/`LAYER`/`TRANSLATE`/`ROTATE`/`ERASE` commands.
+- **Plugin & Agent Tool Bus (`ui/src/autocad/cadPluginApi.ts`):** Permission-gated `CadPluginManifest` registry (`read:doc`, `write:entities`, `write:layers`, `run:script`, `read:3d`), immutable `invokeCadTool()` with `dryRun`, MCP/OpenAI/Anthropic-compatible `exportAgentToolSchemas()`, and `BUILTIN_CORE_PLUGIN`.
+- **Macro Console v2 UI (`P3Panels.tsx`):** `Dry Run` button, `API Ref` quick cheat-sheet, local `Save/Delete` macros (`localStorage`), `.js`/`.lsp` Export & Import, new samples (`query_recolor`, `tower_3d`, `lisp_truss`), and telemetry badge.
+- **Tests:** Added `ui/test/cadScriptV2.test.ts` (total **106/106 passing UI tests**).
+- **MCP quickstart & regression suite (`#101`, fixes `#96`, by `@Phoenix0531-sudo`):** Added `cad_mcp/README.md` and `tests/test_cad_mcp.py`.
+
+### Fixed
+- **Macro Console transform/delete commits:** `handleRunMacro` now commits edits/deletions (`added + modified + deleted > 0`) instead of only `addedCount > 0`, and fits camera via `entitiesOverride`.
+- **Hatch translation (`#99`, fixes `#77`, by `@DushsK`):** `translateEntity` now moves hatch `holes`, `hatchLines`, and `hatchCentroid` cleanly via shared `mapNestedCoordinates`.
+- **Mirror orientation (`#100`, fixes `#78`, `#79`, `#80`, by `@DaiRozan`):** `mirrorEntity` reflects & swaps arc angles, negates polyline `bulges`, and flips explicit/implicit `dimOffset` sides.
+- **Rigid revcloud transforms (`#102`, fixes `#81`, by `@DushsK`):** Preserves revcloud side lengths through oblique rotations/mirrors consistently across bbox, hit-test, canvas, and Y-flipped SVG.
+
 ## [7.3.0] — 2026-12-30
 Foundation release introducing the pure Prompt-to-2D/3D **DesignIR + 3D Kernel + AI Pipeline** base (`cad-lab-core` expanded from 22 → 25 pure modules), plus community PRs `#97` (`@ciweilanqiu`) and `#98` (`@magixx259`).
 

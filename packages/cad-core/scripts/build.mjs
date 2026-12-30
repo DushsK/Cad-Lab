@@ -28,6 +28,7 @@ const PURE_MODULES = [
   'dynamicBlocks.ts',
   'constraintSolver.ts',
   'cadScript.ts',
+  'cadPluginApi.ts',
   'xrefEngine.ts',
   'imageTracer.ts',
   'drawingDiff.ts',

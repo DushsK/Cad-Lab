@@ -1,6 +1,6 @@
 {
   "name": "cad-lab-core",
-  "version": "7.3.0",
+  "version": "7.4.0",
   "description": "Zero-dependency TypeScript 2D CAD engine from Cad-Lab 2026: R-Tree, delta undo, 10-mode OSNAP, PowerTrim, DXF R2000 (bulge/BLOCK/HATCH), .pat island hatch + MOI, 2D parametric solver + MUC, Image Tracer & visual DXF diff.",
   "author": "Nissh Maurya <https://github.com/Niss54>",
   "license": "MIT",

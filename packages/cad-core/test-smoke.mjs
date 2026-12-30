@@ -8,6 +8,11 @@ import {
   computeDrawingDiff,
   computeMeshVolume,
   buildBoxMesh,
+  clearCadPlugins,
+  exportAgentToolSchemas,
+  invokeCadTool,
+  registerBuiltinCorePlugin,
+  runCadScript,
   createDocument,
   exportDocToDxf,
   importDxfFull,
@@ -76,5 +81,15 @@ assert.equal(classifyDesignPrompt('3d cylinder r=2 h=8').mode, '3d-solid')
 const ir = compilePromptToDesignIR('2bhk 30x20 ft')
 assert.ok(compileDesignIRTo2D(ir).length > 5)
 assert.ok(compileDesignIRTo3D(ir).nodeCount > 5)
+
+// Scripting v2 + Plugin/Agent tool bus smoke check
+clearCadPlugins()
+registerBuiltinCorePlugin()
+assert.ok(exportAgentToolSchemas().length >= 4)
+const lispRes = runCadScript(doc, 'lisp', '(defun sq (n) (* n n)) (command "CIRCLE" 0 0 (sq 2))')
+assert.equal(lispRes.ok, true)
+assert.equal(lispRes.addedCount, 1)
+const denied = invokeCadTool(doc, 'cad.run_js_macro', { code: 'cad.line(0,0,1,1);' }, { grantedPermissions: ['read:doc'] })
+assert.equal(denied.ok, false)
 
 console.log('cad-lab-core smoke test PASS')

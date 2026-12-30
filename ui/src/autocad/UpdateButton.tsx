@@ -24,7 +24,7 @@ export interface UpdateProgress {
   verified?: boolean
 }
 
-const APP_VERSION = '7.3.0'
+const APP_VERSION = '7.4.0'
 const REPO_LATEST_API = 'https://api.github.com/repos/Niss54/Cad-Lab/releases/latest'
 
 function compareSemver(a: string, b: string): number {

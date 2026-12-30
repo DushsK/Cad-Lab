@@ -2,7 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron')
 
 contextBridge.exposeInMainWorld('cadDesktop', {
   isDesktop: true,
-  version: '7.3.0',
+  version: '7.4.0',
   openFile: () => ipcRenderer.invoke('cad:open-file'),
   saveFile: (opts) => ipcRenderer.invoke('cad:save-file', opts),
   printToPdf: (opts) => ipcRenderer.invoke('cad:print-pdf', opts),

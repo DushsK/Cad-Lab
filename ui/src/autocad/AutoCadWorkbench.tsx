@@ -4,7 +4,7 @@ import { runPromptDesignPipeline } from '../ai/designPipeline'
 import AiSettingsModal from '../ai/AiSettingsModal'
 import { blockArcPath, getBlockDef } from './blocks'
 import { runBlockify } from './blockify'
-import { runJsMacro, runLispLite } from './cadScript'
+import { runCadScript } from './cadScript'
 import { DesignCenterDialog, DimensionStyleDialog, HatchGradientDialog, InputPromptDialog, InsertBlockDialog } from './CadDialogs'
 import { CadIcon, type CadIconName } from './CadIcons'
 import CadViewport3D from './CadViewport3D'
@@ -1197,14 +1197,33 @@ export default function AutoCadWorkbench({ onOpenExternalTab, onBackToLanding, i
   )
 
   const handleRunMacro = useCallback(
-    (mode: 'js' | 'lisp', code: string) => {
-      const res = mode === 'js' ? runJsMacro(doc, code) : runLispLite(doc, code)
-      if (res.ok && res.addedCount > 0) {
-        updateDoc((d) => commitEntityTransaction(d, res.entities, `Macro (${mode.toUpperCase()}) +${res.addedCount}`).doc)
-        setTimeout(handleZoomExtents, 40)
+    (mode: 'js' | 'lisp', code: string, dryRun = false) => {
+      const res = runCadScript(doc, mode, code, { dryRun })
+      const added = res.addedCount
+      const modified = res.modifiedCount ?? 0
+      const deleted = res.deletedCount ?? 0
+      const touched = added + modified + deleted
+      if (res.ok && !dryRun && touched > 0) {
+        updateDoc((d) => commitEntityTransaction(d, res.entities, `Macro (${mode.toUpperCase()}) +${added}/~${modified}/-${deleted}`).doc)
+        requestAnimationFrame(() => handleZoomExtents(res.entities))
       }
-      pushLog(res.ok ? `MACRO (${mode.toUpperCase()}): added ${res.addedCount} entity(s).` : `MACRO ERROR: ${res.error}`)
-      return { ok: res.ok, logs: res.logs, error: res.error }
+      pushLog(
+        res.ok
+          ? `${dryRun ? '[DRY RUN] ' : ''}MACRO (${mode.toUpperCase()}): +${added} added, ~${modified} modified, -${deleted} deleted.`
+          : `MACRO ERROR${res.errorLine ? ` (line ${res.errorLine})` : ''}: ${res.error}`,
+      )
+      return {
+        ok: res.ok,
+        logs: res.logs,
+        error: res.error,
+        errorLine: res.errorLine,
+        addedCount: added,
+        modifiedCount: modified,
+        deletedCount: deleted,
+        durationMs: res.durationMs,
+        steps: res.steps,
+        dryRun: res.dryRun,
+      }
     },
     [doc, updateDoc, handleZoomExtents, pushLog],
   )

@@ -2,7 +2,7 @@
 setlocal
 title Cad-Lab 2026 Installer
 
-set "VERSION=7.3.0"
+set "VERSION=7.4.0"
 set "ASSET=Cad-Lab.2026.Setup.%VERSION%.exe"
 set "URL=https://github.com/Niss54/Cad-Lab/releases/download/v%VERSION%/%ASSET%"
 set "OUT=%TEMP%\%ASSET%"
