@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { describe, it } from 'node:test'
+import type { CadEntity, Vec2 } from '../src/autocad/types'
 
 const require = createRequire(import.meta.url)
 const jiti = require('jiti')(import.meta.url)
 
-const { createDocument, hatchFill, mirrorEntity, rotateEntity } = jiti('../src/autocad/geometry.ts')
+const { createDocument, hatchFill, mirrorEntity, rotateEntity, translateEntity } = jiti('../src/autocad/geometry.ts')
 const { exportDocToDxf, exportDocToSvg, importDxfText } = jiti('../src/autocad/dxfIO.ts')
 const { computeDrawingDiff } = jiti('../src/autocad/drawingDiff.ts')
+const { createHatchAtPoint } = jiti('../src/autocad/hatchEngine.ts')
 
 const base = { id: 'e1', layerId: '0', color: 'ByLayer', linetype: 'Continuous', lineweight: 0, transparency: 0, material: '', thickness: 0 }
 const O = { x: 0, y: 0 }
@@ -24,6 +26,71 @@ const has = (actual: object, expected: object) => {
   const picked = Object.fromEntries(Object.keys(expected).map((k) => [k, (actual as Record<string, unknown>)[k]]))
   assert.deepEqual(near(picked), expected)
 }
+
+describe('translateEntity', () => {
+  const floorHatch = (pattern: 'ansi31' | 'solid'): CadEntity => {
+    const doc = createDocument('Floor plan', false)
+    const result = createHatchAtPoint({ x: 1, y: 1 }, [
+      { ...base, id: 'room', type: 'rect', layerId: 'walls', x: 0, y: 0, w: 10, h: 8 },
+      { ...base, id: 'column', type: 'rect', layerId: 'walls', x: 4, y: 3, w: 2, h: 2 },
+    ], doc.layers, { pattern, scale: 2, angleDeg: 15 })
+    assert.equal(result.status, 'HATCH_OK')
+    assert.ok(result.entity)
+    assert.equal(result.entity.holes.length, 1)
+    return result.entity
+  }
+
+  it('moves the outline, hole, pattern segments and centroid of a picked floor hatch together', () => {
+    const hatch = floorHatch('ansi31')
+    assert.ok(hatch.points && hatch.holes && hatch.hatchCentroid && hatch.hatchLines?.length)
+    const original = structuredClone(hatch)
+    const dx = -3.5, dy = 7.25
+    const move = (p: Vec2): Vec2 => ({ x: p.x + dx, y: p.y + dy })
+    const translated = translateEntity(hatch, dx, dy)
+    assert.deepEqual(translated.points, hatch.points.map(move))
+    assert.deepEqual(translated.holes, hatch.holes.map(loop => loop.map(move)))
+    assert.deepEqual(translated.hatchLines, hatch.hatchLines.map(seg => ({
+      x1: seg.x1 + dx, y1: seg.y1 + dy, x2: seg.x2 + dx, y2: seg.y2 + dy,
+    })))
+    assert.deepEqual(translated.hatchCentroid, move(hatch.hatchCentroid))
+    has(translated, {
+      x: -3.5, y: 7.25, w: 10, h: 8, hatchArea: 76,
+      hatchPattern: 'ansi31', hatchScale: 2, hatchAngle: 15,
+      hatchInertia: near(hatch.hatchInertia), id: hatch.id,
+    })
+    assert.deepEqual(hatch, original)
+    assert.deepEqual(near(translateEntity(translated, -dx, -dy)), near(hatch))
+  })
+
+  it('copies a solid floor hatch without introducing pattern segments', () => {
+    const hatch = floorHatch('solid')
+    assert.ok(hatch.holes && hatch.hatchCentroid)
+    assert.equal(hatch.hatchLines, undefined)
+    const original = structuredClone(hatch)
+    const copied = translateEntity({ ...hatch, id: 'floor-copy' }, 5, -2)
+    assert.equal(copied.id, 'floor-copy')
+    assert.equal(copied.hatchLines, undefined)
+    assert.deepEqual(copied.holes, hatch.holes.map(loop => loop.map(p => ({ x: p.x + 5, y: p.y - 2 }))))
+    assert.deepEqual(copied.hatchCentroid, { x: hatch.hatchCentroid.x + 5, y: hatch.hatchCentroid.y - 2 })
+    assert.deepEqual(hatch, original)
+  })
+
+  it('does not introduce absent coordinates or modify unrelated geometry fields', () => {
+    const hatch = {
+      ...base, type: 'hatch', x: 3, y2: 5, x3: 0,
+      points: [{ x: 3, y: 4 }], holes: [], hatchLines: [],
+      hatchCentroid: { x: 0, y: 0 }, hatchAngle: 30, hatchArea: 1,
+    }
+    assert.deepEqual(translateEntity(hatch, 1, -2), {
+      ...hatch, x: 4, y2: 3, x3: 1, points: [{ x: 4, y: 2 }],
+      hatchCentroid: { x: 1, y: -2 },
+    })
+    const line = { ...base, type: 'line', x: 2, y: 4, x2: 6, y2: 8 }
+    assert.deepEqual(translateEntity(line, -1, 2), { ...line, x: 1, y: 6, x2: 5, y2: 10 })
+    const lone = { ...base, type: 'point' }
+    assert.deepEqual(translateEntity(lone, 1, 2), lone)
+  })
+})
 
 describe('rotateEntity and mirrorEntity', () => {
   it('move both ends of a leader', () => {

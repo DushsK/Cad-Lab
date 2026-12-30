@@ -299,7 +299,7 @@ export function translateEntity(e: CadEntity, dx: number, dy: number): CadEntity
   if (out.y2 !== undefined) out.y2 += dy
   if (out.x3 !== undefined) out.x3 += dx
   if (out.y3 !== undefined) out.y3 += dy
-  if (out.points) out.points = out.points.map((p) => ({ x: p.x + dx, y: p.y + dy }))
+  mapNestedCoordinates(out, (p) => ({ x: p.x + dx, y: p.y + dy }))
   return out
 }
 
@@ -336,17 +336,21 @@ function mapCoordinates(e: CadEntity, move: (p: Vec2) => Vec2): CadEntity {
   if (e.x !== undefined || e.y !== undefined || !e.points) ({ x: out.x, y: out.y } = move({ x: e.x ?? 0, y: e.y ?? 0 }))
   if (e.x2 !== undefined || e.y2 !== undefined || hasEnd) ({ x: out.x2, y: out.y2 } = move({ x: e.x2 ?? 0, y: e.y2 ?? 0 }))
   if (e.x3 !== undefined || e.y3 !== undefined) ({ x: out.x3, y: out.y3 } = move({ x: e.x3 ?? 0, y: e.y3 ?? 0 }))
-  if (e.points) out.points = e.points.map(move)
-  if (e.holes) out.holes = e.holes.map((loop) => loop.map(move))
-  if (e.hatchLines) {
-    out.hatchLines = e.hatchLines.map((seg) => {
+  mapNestedCoordinates(out, move)
+  return out
+}
+
+function mapNestedCoordinates(out: CadEntity, move: (p: Vec2) => Vec2): void {
+  if (out.points) out.points = out.points.map(move)
+  if (out.holes) out.holes = out.holes.map((loop) => loop.map(move))
+  if (out.hatchLines) {
+    out.hatchLines = out.hatchLines.map((seg) => {
       const p1 = move({ x: seg.x1, y: seg.y1 })
       const p2 = move({ x: seg.x2, y: seg.y2 })
       return { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y }
     })
   }
-  if (e.hatchCentroid) out.hatchCentroid = move(e.hatchCentroid)
-  return out
+  if (out.hatchCentroid) out.hatchCentroid = move(out.hatchCentroid)
 }
 
 function boxCorners(e: CadEntity, size = 0): Vec2[] {
