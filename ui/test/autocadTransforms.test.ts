@@ -6,7 +6,7 @@ import type { CadEntity, Vec2 } from '../src/autocad/types'
 const require = createRequire(import.meta.url)
 const jiti = require('jiti')(import.meta.url)
 
-const { createDocument, hatchFill, hitTestEntity, mirrorEntity, rotateEntity, translateEntity } = jiti('../src/autocad/geometry.ts')
+const { buildRevCloudPath, createDocument, entityBBox, hatchFill, hitTestEntity, mirrorEntity, rotateEntity, translateEntity } = jiti('../src/autocad/geometry.ts')
 const { exportDocToDxf, exportDocToSvg, importDxfText } = jiti('../src/autocad/dxfIO.ts')
 const { computeDrawingDiff } = jiti('../src/autocad/drawingDiff.ts')
 const { createHatchAtPoint } = jiti('../src/autocad/hatchEngine.ts')
@@ -149,6 +149,57 @@ describe('rotateEntity and mirrorEntity', () => {
     has(rotateEntity(cloud, O, Math.PI), { x: -5, y: -3, w: 4, h: 1 })
     has(mirrorEntity(cloud, O, Y), { x: -5, y: 2, w: 4, h: 1 })
     has(mirrorEntity(cloud, O, { x: 1, y: 1 }), { x: 2, y: 1, w: 1, h: 4 })
+  })
+
+  it('keeps a non-square revision cloud rigid through an oblique rotation and its inverse', () => {
+    const cloud: CadEntity = { ...base, type: 'revcloud', x: 1, y: 2, w: 4, h: 1 }
+    const initial = structuredClone(cloud)
+    const pivot = { x: -2, y: 1 }, angle = Math.PI / 4, u = Math.SQRT1_2
+    const cx = pivot.x + (5 - 1.5) * u, cy = pivot.y + (5 + 1.5) * u
+    const turned = rotateEntity(cloud, pivot, angle)
+    has(turned, { type: 'revcloud', w: 4, h: 1, id: cloud.id })
+    assert.deepEqual(near(entityBBox(turned)), near({ minX: cx - 2.5 * u, minY: cy - 2.5 * u, maxX: cx + 2.5 * u, maxY: cy + 2.5 * u }))
+    assert.ok(hitTestEntity(turned, { x: cx + u, y: cy + u }, 0.01))
+    // Both points lie inside the AABB, but the second lies beyond the local short side.
+    assert.equal(hitTestEntity(turned, { x: cx + u, y: cy - u }, 0.01), false)
+    has(rotateEntity(turned, pivot, -angle), { x: 1, y: 2, w: 4, h: 1 })
+    assert.deepEqual(cloud, initial)
+  })
+
+  it('reflects an already rotated revision cloud about an oblique offset axis', () => {
+    const cloud: CadEntity = { ...base, type: 'revcloud', x: 1, y: 2, w: 4, h: 1, rotation: Math.PI / 6 }
+    const a = { x: 1, y: -1 }, b = { x: 3, y: 0 }
+    const reflected = mirrorEntity(cloud, a, b)
+    has(reflected, { w: 4, h: 1 })
+    assert.notEqual(reflected.id, cloud.id)
+    // The point (3, 2.5), the cloud's centre, reflects to (5, -1.5).
+    assert.ok(hitTestEntity(reflected, { x: 5, y: -1.5 }, 0.01))
+    // Reflect the unit long-side vector with 2uuᵀ − I, u = (2, 1) / √5.
+    const ux = (3 * Math.cos(Math.PI / 6) + 4 * Math.sin(Math.PI / 6)) / 5
+    const uy = (4 * Math.cos(Math.PI / 6) - 3 * Math.sin(Math.PI / 6)) / 5
+    const dx = 2 * ux + 0.5 * uy, dy = 2 * uy + 0.5 * ux
+    assert.deepEqual(near(entityBBox(reflected)), near({ minX: 5 - dx, minY: -1.5 - dy, maxX: 5 + dx, maxY: -1.5 + dy }))
+    const restored = mirrorEntity(reflected, a, b)
+    has(restored, { x: 1, y: 2, w: 4, h: 1 })
+    assert.deepEqual(near(entityBBox(restored)), near(entityBBox(cloud)))
+  })
+
+  it('draws tilted revision-cloud scallops in world space and the exported SVG flips Y', () => {
+    const cloud: CadEntity = { ...base, type: 'revcloud', x: 1, y: 2, w: 4, h: 1 }
+    const turned = rotateEntity(cloud, { x: 3, y: 2.5 }, Math.PI / 4)
+    const doc = createDocument('Synthetic cloud', false)
+    doc.entities = [turned]
+    const start = (s: string) => {
+      const m = /M ([-.\d]+) ([-.\d]+) A /.exec(s)
+      assert.ok(m)
+      return [Number(m[1]), Number(m[2])]
+    }
+    const rounded = (v: number) => Number(v.toFixed(3))
+    const u = Math.SQRT1_2
+    assert.deepEqual(start(buildRevCloudPath(turned.x, turned.y, turned.w, turned.h, 1, turned.rotation)),
+      [rounded(3 - 1.5 * u), rounded(2.5 - 2.5 * u)])
+    // In SVG coordinates the path begins at the original upper-left, reflected through Y.
+    assert.deepEqual(start(exportDocToSvg(doc)), [rounded(3 - 2.5 * u), rounded(-2.5 + 1.5 * u)])
   })
 
   it('use the given centre and axis, not only the origin', () => {

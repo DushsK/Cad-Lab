@@ -2370,7 +2370,7 @@ export default function AutoCadWorkbench({ onOpenExternalTab, onBackToLanding, i
                       const fill = hatch?.fill ?? (e.layerId === 'walls' ? 'rgba(226,232,240,0.08)' : 'none')
                       return <rect key={e.id} x={e.x} y={e.y} width={e.w} height={e.h} rx={e.cornerRadius ?? 0} ry={e.cornerRadius ?? 0} fill={fill} fillOpacity={hatch?.fillOpacity ?? 1} stroke={c} strokeWidth={sw} strokeDasharray={dash} />
                     }
-                    if (e.type === 'revcloud') return <path key={e.id} d={buildRevCloudPath(e.x ?? 0, e.y ?? 0, e.w ?? 2, e.h ?? 2, 1.0)} fill="rgba(74,222,128,0.05)" stroke={c} strokeWidth={sw * 1.1} />
+                    if (e.type === 'revcloud') return <path key={e.id} d={buildRevCloudPath(e.x ?? 0, e.y ?? 0, e.w ?? 2, e.h ?? 2, 1.0, e.rotation)} fill="rgba(74,222,128,0.05)" stroke={c} strokeWidth={sw * 1.1} />
                     if (e.type === 'angular_dim') {
                       const vx = e.x ?? 0, vy = e.y ?? 0, ax = e.x2 ?? vx + 2, ay = e.y2 ?? vy, bx = e.x3 ?? vx, by = e.y3 ?? vy + 2
                       const deg = computeAngleDeg({ x: vx, y: vy }, { x: ax, y: ay }, { x: bx, y: by })

@@ -56,7 +56,14 @@ export function entityBBox(e: CadEntity): BBox {
     const ys = [e.y ?? 0, e.y2 ?? 0, e.y3 ?? 0]
     return { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) }
   }
-  if (e.type === 'rect' || e.type === 'revcloud') {
+  if (e.type === 'revcloud') {
+    const { center, w, h } = revCloudFrame(e)
+    const angle = e.rotation ?? 0
+    const c = Math.abs(Math.cos(angle)), s = Math.abs(Math.sin(angle))
+    const dx = (w * c + h * s) / 2, dy = (w * s + h * c) / 2
+    return { minX: center.x - dx, minY: center.y - dy, maxX: center.x + dx, maxY: center.y + dy }
+  }
+  if (e.type === 'rect') {
     const x = e.x ?? 0
     const y = e.y ?? 0
     const w = e.w ?? 0
@@ -152,10 +159,12 @@ export function hitTestEntity(e: CadEntity, p: Vec2, tol: number): boolean {
     return pointToSegmentDist(p, a, b) <= tol
   }
   if (e.type === 'rect' || e.type === 'revcloud') {
+    const size = e.type === 'revcloud' ? 2 : 0
+    if (e.type === 'revcloud' && e.rotation) p = rotatePoint(p, revCloudFrame(e).center, -e.rotation)
     const x = e.x ?? 0
     const y = e.y ?? 0
-    const w = e.w ?? 0
-    const h = e.h ?? 0
+    const w = e.w ?? size
+    const h = e.h ?? size
     const c = [
       { x, y },
       { x: x + w, y },
@@ -361,14 +370,21 @@ function boxCorners(e: CadEntity, size = 0): Vec2[] {
   return [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }]
 }
 
-// A revision cloud is drawn as an upright box, so it takes the box around its moved corners.
-function moveRevcloud(e: CadEntity, move: (p: Vec2) => Vec2): CadEntity {
-  const corners = boxCorners(e, 2).map(move)
-  const xs = corners.map((p) => p.x)
-  const ys = corners.map((p) => p.y)
-  const x = Math.min(...xs)
-  const y = Math.min(...ys)
-  return { ...e, x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y }
+// The local box stays centred on the cloud. Its angle is in world-space radians.
+function revCloudFrame(e: CadEntity) {
+  const w = e.w ?? 2, h = e.h ?? 2
+  return { center: { x: (e.x ?? 0) + w / 2, y: (e.y ?? 0) + h / 2 }, w: Math.abs(w), h: Math.abs(h) }
+}
+
+function moveRevcloud(e: CadEntity, move: (p: Vec2) => Vec2, angle: number): CadEntity {
+  const { center, w, h } = revCloudFrame(e)
+  const c = move(center)
+  // Keep historical upright boxes for cardinal orientations, including swapped sides at 90°.
+  const quarter = Math.round(angle / (Math.PI / 2))
+  const upright = Math.abs(angle - quarter * Math.PI / 2) < 1e-12
+  const swap = upright && quarter % 2 !== 0
+  const width = swap ? h : w, height = swap ? w : h
+  return { ...e, x: c.x - width / 2, y: c.y - height / 2, w: width, h: height, rotation: upright ? undefined : angle }
 }
 
 const hasOwnShape = (e: CadEntity) => ['line', 'dimension', 'leader', 'angular_dim'].includes(e.type) || Boolean(e.points)
@@ -376,7 +392,7 @@ const hasOwnShape = (e: CadEntity) => ['line', 'dimension', 'leader', 'angular_d
 export function rotateEntity(e: CadEntity, center: Vec2, rad: number): CadEntity {
   const move = (p: Vec2) => rotatePoint(p, center, rad)
   if (e.type === 'rect') return { ...e, type: 'polyline', closed: true, points: boxCorners(e).map(move) }
-  if (e.type === 'revcloud') return moveRevcloud(e, move)
+  if (e.type === 'revcloud') return moveRevcloud(e, move, (e.rotation ?? 0) + rad)
   const out = mapCoordinates(e, move)
   if (e.type === 'hatch') out.hatchAngle = (e.hatchAngle ?? 0) + (rad * 180) / Math.PI
   return hasOwnShape(e) ? out : { ...out, rotation: (e.rotation ?? 0) + rad }
@@ -392,7 +408,7 @@ export function mirrorEntity(e: CadEntity, a: Vec2, b: Vec2): CadEntity {
     return { x: 2 * proj.x - p.x, y: 2 * proj.y - p.y }
   }
   const id = nextId()
-  if (e.type === 'revcloud') return { ...moveRevcloud(e, move), id }
+  if (e.type === 'revcloud') return { ...moveRevcloud(e, move, 2 * Math.atan2(dy, dx) - (e.rotation ?? 0)), id }
   if (e.type === 'rect') {
     const corners = boxCorners(e).map(move)
     const [c1, side, c2] = corners
@@ -661,7 +677,7 @@ export function auditDrawing(doc: CadDocument): string {
 }
 
 // Scalloped AutoCAD-style Revision Cloud SVG path along a rectangle perimeter
-export function buildRevCloudPath(x: number, y: number, w: number, h: number, step = 1.15): string {
+export function buildRevCloudPath(x: number, y: number, w: number, h: number, step = 1.15, rotation = 0): string {
   const rx = Math.min(x, x + w)
   const ry = Math.min(y, y + h)
   const rw = Math.max(0.5, Math.abs(w))
@@ -680,6 +696,10 @@ export function buildRevCloudPath(x: number, y: number, w: number, h: number, st
   pushEdge(rx + rw, ry + rh, rx, ry + rh)
   pushEdge(rx, ry + rh, rx, ry)
   if (!pts.length) return ''
+  if (rotation) {
+    const center = { x: x + w / 2, y: y + h / 2 }
+    for (let i = 0; i < pts.length; i++) pts[i] = rotatePoint(pts[i], center, rotation)
+  }
   let d = `M ${pts[0].x.toFixed(3)} ${pts[0].y.toFixed(3)}`
   for (let i = 0; i < pts.length; i++) {
     const next = pts[(i + 1) % pts.length]
