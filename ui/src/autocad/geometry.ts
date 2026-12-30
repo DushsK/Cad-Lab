@@ -401,6 +401,18 @@ export function mirrorEntity(e: CadEntity, a: Vec2, b: Vec2): CadEntity {
     return { ...e, id, x: Math.min(c1.x, c2.x), y: Math.min(c1.y, c2.y), w: Math.abs(c2.x - c1.x), h: Math.abs(c2.y - c1.y) }
   }
   const out = { ...mapCoordinates(e, move), id }
+  if (e.type === 'arc') {
+    // Reflection reverses winding. Swap the reflected ends to keep the arc counterclockwise.
+    const twiceAxisAngle = 2 * Math.atan2(dy, dx)
+    out.startAngle = twiceAxisAngle - (e.endAngle ?? Math.PI / 2)
+    out.endAngle = twiceAxisAngle - (e.startAngle ?? 0)
+  }
+  if (e.type === 'polyline' && e.bulges) out.bulges = e.bulges.map((b) => b === 0 ? 0 : -b)
+  if (e.type === 'dimension') {
+    // Each renderer has its own default offset. Reverse the normal without hard-coding one.
+    if (e.dimOffset === undefined) return { ...out, x: out.x2, y: out.y2, x2: out.x, y2: out.y }
+    out.dimOffset = e.dimOffset === 0 ? 0 : -e.dimOffset
+  }
   if (e.type === 'hatch') {
     // The lines of a pattern have an angle of their own, for example 45 degrees in ANSI31.
     const own = getPatPattern(e.hatchPattern ?? 'ansi31')?.lines[0]?.angleDeg ?? 0

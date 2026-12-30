@@ -6,7 +6,7 @@ import type { CadEntity, Vec2 } from '../src/autocad/types'
 const require = createRequire(import.meta.url)
 const jiti = require('jiti')(import.meta.url)
 
-const { createDocument, hatchFill, mirrorEntity, rotateEntity, translateEntity } = jiti('../src/autocad/geometry.ts')
+const { createDocument, hatchFill, hitTestEntity, mirrorEntity, rotateEntity, translateEntity } = jiti('../src/autocad/geometry.ts')
 const { exportDocToDxf, exportDocToSvg, importDxfText } = jiti('../src/autocad/dxfIO.ts')
 const { computeDrawingDiff } = jiti('../src/autocad/drawingDiff.ts')
 const { createHatchAtPoint } = jiti('../src/autocad/hatchEngine.ts')
@@ -93,6 +93,44 @@ describe('translateEntity', () => {
 })
 
 describe('rotateEntity and mirrorEntity', () => {
+  it('mirrors an arc across y = x and keeps its counterclockwise sweep', () => {
+    const arc = { ...base, type: 'arc', x: 2, y: 1, r: 3, startAngle: 3 * QUARTER, endAngle: 0 }
+    const mirrored = mirrorEntity(arc, O, { x: 1, y: 1 })
+    has(mirrored, { x: 1, y: 2, r: 3 })
+    const endpoint = (angle: number) => near([mirrored.x + mirrored.r * Math.cos(angle), mirrored.y + mirrored.r * Math.sin(angle)])
+    // The original ends at (5, 1) and starts at (2, -2).
+    assert.deepEqual(endpoint(mirrored.startAngle), [1, 5])
+    assert.deepEqual(endpoint(mirrored.endAngle), [-2, 2])
+  })
+
+  it('reflects the default quarter arc', () => {
+    const arc = mirrorEntity({ ...base, type: 'arc', x: 0, y: 0, r: 1 }, O, Y)
+    assert.deepEqual(near([arc.startAngle, arc.endAngle]), near([QUARTER, Math.PI]))
+  })
+
+  it('reverses curved polyline segments without changing straight segments or the original', () => {
+    const poly = { ...base, type: 'polyline', closed: true, points: [O, { x: 2, y: 0 }, Y], bulges: [0.5, 0, -1] }
+    const mirrored = mirrorEntity(poly, O, Y)
+    assert.deepEqual(mirrored.bulges, [-0.5, 0, 1])
+    assert.deepEqual(poly.bulges, [0.5, 0, -1])
+  })
+
+  it('keeps the dimension line on the reflected side of its endpoints', () => {
+    const dim = { ...base, type: 'dimension', x: 1, y: 1, x2: 5, y2: 1, dimOffset: 3 }
+    const mirrored = mirrorEntity(dim, O, Y)
+    has(mirrored, { x: -1, y: 1, x2: -5, y2: 1, dimOffset: -3 })
+    assert.ok(hitTestEntity(mirrored, { x: -3, y: 4 }, 0.01))
+    assert.equal(mirrorEntity(mirrored, O, Y).dimOffset, 3)
+  })
+
+  it('reflects an implicit dimension offset without fixing it to a particular renderer default', () => {
+    const dim = { ...base, type: 'dimension', x: 0, y: 0, x2: 4, y2: 0 }
+    const mirrored = mirrorEntity(dim, O, Y)
+    assert.equal(mirrored.dimOffset, undefined)
+    assert.ok(hitTestEntity(mirrored, { x: -2, y: 0.8 }, 0.01))
+    has(mirrorEntity(mirrored, O, Y), { x: 0, y: 0, x2: 4, y2: 0, dimOffset: undefined })
+  })
+
   it('move both ends of a leader', () => {
     const leader = { ...base, type: 'leader', x: 1, y: 0, x2: 3, y2: 1, text: 'Note' }
     has(rotateEntity(leader, O, QUARTER), { type: 'leader', x: 0, y: 1, x2: -1, y2: 3, text: 'Note' })
