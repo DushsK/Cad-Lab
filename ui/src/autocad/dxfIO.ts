@@ -489,7 +489,7 @@ export function exportDocToSvg(doc: CadDocument, monochrome = false, opts: SvgEx
         return `<rect x="${x}" y="${-(y + h)}" width="${w}" height="${h}" rx="${safeNum(e.cornerRadius)}" ry="${safeNum(e.cornerRadius)}" fill="${fill}" fill-opacity="${fillOpacity}" stroke="${c}" stroke-opacity="${eo}" stroke-width="${plotTable ? ew : e.layerId === 'walls' ? swHeavy : ew}"/>`
       }
       if (e.type === 'revcloud') {
-        const d = buildRevCloudPath(safeNum(e.x), -(safeNum(e.y) + safeNum(e.h, 2)), safeNum(e.w, 2), safeNum(e.h, 2), 1.0)
+        const d = buildRevCloudPath(safeNum(e.x), -(safeNum(e.y) + safeNum(e.h, 2)), safeNum(e.w, 2), safeNum(e.h, 2), 1.0, -safeNum(e.rotation))
         return `<path d="${d}" fill="none" stroke="${c}" stroke-width="${sw}"/>`
       }
       if (e.type === 'angular_dim') {
